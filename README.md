@@ -12,3 +12,7 @@ for a trusted network. Serve `/metrics` on port 9800 (override with `PORT`).
 Run tests with `python -m unittest discover -s tests`. This code has not yet been verified against
 an active Download Station instance. DSM accounts with task-management privileges must be protected:
 this exporter uses only list operations but DSM may not offer read-only application privileges.
+
+## Releases
+
+After tests pass on `main`, CI publishes a multi-architecture image with both `sha-<commit>` and `v<major>.<minor>.<patch>` tags, then creates the matching GitHub Release. Pull requests from `major/` or `breaking/` branches bump major; `feature/` or `features/` bump minor; other changes bump patch. A rerun reuses the version already attached to the commit. Existing SHA-pinned deployments remain valid.
