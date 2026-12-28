@@ -1,4 +1,6 @@
 """Small DSM API client. Never logs credentials or session identifiers."""
+import hashlib
+import hmac
 import json
 import os
 import ssl
@@ -12,6 +14,29 @@ class DSMError(RuntimeError):
     pass
 
 
+class PinnedContext(ssl.SSLContext):
+    """Accept exactly one certificate. The NAS certificate is self-signed and has no IP address in it."""
+
+    def __new__(cls, fingerprint):
+        self = super().__new__(cls, ssl.PROTOCOL_TLS_CLIENT)
+        self.check_hostname = False
+        self.verify_mode = ssl.CERT_NONE
+        return self
+
+    def __init__(self, fingerprint):
+        self.fingerprint = fingerprint.replace(':', '').lower()
+        if len(self.fingerprint) != 64:
+            raise ValueError('SYNOLOGY_CERT_SHA256 must be a SHA-256 fingerprint')
+
+    def wrap_socket(self, *args, **kwargs):
+        wrapped = super().wrap_socket(*args, **kwargs)
+        found = hashlib.sha256(wrapped.getpeercert(True) or b'').hexdigest()
+        if not hmac.compare_digest(found, self.fingerprint):
+            wrapped.close()
+            raise ssl.SSLCertVerificationError('The NAS certificate does not match SYNOLOGY_CERT_SHA256')
+        return wrapped
+
+
 class Client:
     def __init__(self, session):
         self.base = os.environ['SYNOLOGY_BASE_URL'].rstrip('/')
@@ -21,8 +46,9 @@ class Client:
         self.sid = None
         self.timeout = float(os.getenv('SYNOLOGY_TIMEOUT', '30'))
         ca = os.getenv('SYNOLOGY_CA_FILE') or None
-        self.context = ssl.create_default_context(cafile=ca)
-        if os.getenv('SYNOLOGY_INSECURE_TLS', '').lower() in ('true', '1'):
+        pin = os.getenv('SYNOLOGY_CERT_SHA256', '')
+        self.context = PinnedContext(pin) if pin else ssl.create_default_context(cafile=ca)
+        if not pin and os.getenv('SYNOLOGY_INSECURE_TLS', '').lower() in ('true', '1'):
             self.context = ssl._create_unverified_context()
 
     def _request(self, path, fields, file=None, binary=False):
